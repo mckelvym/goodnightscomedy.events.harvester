@@ -12,6 +12,7 @@ import goodnights.events.config.ScraperConfiguration;
 import goodnights.events.domain.EventItem;
 import goodnights.events.parser.EventParser;
 import goodnights.events.scraper.EventScraper;
+import goodnights.events.scraper.ScrapeException;
 import goodnights.events.webdriver.PageLoader;
 import java.net.URI;
 import java.util.ArrayList;
@@ -158,6 +159,9 @@ public record EventScraperImpl(ScraperConfiguration config, PageLoader pageLoade
             final Map<String, Element> eventElementMap = new HashMap<>();
             final List<String> allEventLinks = discoverEventUrls(eventElementMap);
             LOG.info("Phase 1 complete: Discovered {} event links", allEventLinks.size());
+            if (allEventLinks.isEmpty()) {
+                LOG.warn("No event links discovered; check the page and its selectors");
+            }
 
             // PHASE 2: Filter to new URLs only
             final List<String> newEventLinks = filterNewUrls(allEventLinks, existingGuids);
@@ -165,12 +169,15 @@ public record EventScraperImpl(ScraperConfiguration config, PageLoader pageLoade
 
             // PHASE 3: Parse each event
             final List<EventItem> events = parseEvents(newEventLinks, eventElementMap);
+            if (events.isEmpty() && !newEventLinks.isEmpty()) {
+                throw new IllegalStateException(
+                    "None of the " + newEventLinks.size() + " new events could be parsed");
+            }
             LOG.info("Phase 3 complete: Parsed {} events", events.size());
 
             return events;
         } catch (final Exception e) {
-            LOG.error("Unable to parse events", e);
-            return List.of();
+            throw new ScrapeException("Unable to parse events", e);
         }
     }
 }
